@@ -4,6 +4,7 @@ import TextField from '../ui/TextField';
 import TextareaField from '../ui/TextareaField';
 import {
   HOSPITALITY_TYPES,
+  OCCASION_KINDS,
   OCCASION_WRAPPING_COLORS,
   OCCASION_WRAPPING_METHODS,
   OCCASION_BASKET_COUNTS,
@@ -47,6 +48,19 @@ export default function OccasionOrderBody({ data, onChange }) {
 
   return (
     <div className="grid grid-cols-2 gap-2">
+      {/* المناسبة — decides which packing team handles the order */}
+      <div className="col-span-2">
+        <SelectField
+          label="المناسبة"
+          id="occasionKind"
+          options={OCCASION_KINDS}
+          value={data.occasionKind || ''}
+          onChange={(v) => onChange('occasionKind', v)}
+          withOther
+          placeholder="اختر"
+        />
+      </div>
+
       {/* نوع الضيافة */}
       <SelectField
         label="نوع الضيافة"

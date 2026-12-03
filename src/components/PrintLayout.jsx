@@ -244,6 +244,11 @@ function PrintOccasionBody({ body }) {
 
   return (
     <div style={{ marginBottom: '1mm' }}>
+      {body?.occasionKind && (
+        <div style={{ marginBottom: '1.5mm' }}>
+          <PField label="المناسبة" value={body.occasionKind} />
+        </div>
+      )}
       <Row2
         left={<PField label="نوع الضيافة" value={body?.hospitalityType} />}
         right={<PField label="الكمية" value={body?.quantity} dir="ltr" />}

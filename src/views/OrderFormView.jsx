@@ -8,6 +8,7 @@ import { ENABLE_FACTORY_SYSTEM } from '../constants/featureFlags';
 import { EXCHANGE_RATE } from '../constants/currency';
 
 import OrderHeader from '../components/OrderHeader';
+import CustomerLookup from '../components/CustomerLookup';
 import OrderTypeSelector from '../components/OrderTypeSelector';
 import OrderFooter from '../components/OrderFooter';
 import PrintLayout from '../components/PrintLayout';
@@ -564,6 +565,14 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                 createdAt={editingOrder?.createdAt || savedOrder?.createdAt}
                 hideOrderId={true} // hidden because we showed it above
               />
+              {/* Known customer? Fill the name and show earlier orders (new orders only) */}
+              {!isEditMode && (
+                <CustomerLookup
+                  phone={headerData.customerPhone}
+                  name={headerData.customerName}
+                  onUseName={(n) => handleHeaderChange('customerName', n)}
+                />
+              )}
               <div className="mt-6 flex justify-end">
                 <button
                   onClick={() => {

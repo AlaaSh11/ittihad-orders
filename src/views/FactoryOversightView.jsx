@@ -344,6 +344,7 @@ function OrderSpecsModal({ order, onClose }) {
 
                   {orderType === "occasion" && body && (
                     <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-2 font-bold">
+                      {body.occasionKind && <p>🎉 المناسبة: <span className="text-rose-700">{body.occasionKind}</span></p>}
                       <p>🎁 الضيافة: <span className="text-amber-800">{body.hospitalityType || "—"}</span></p>
                       <p>🎀 التغليف: <span className="text-indigo-700">{body.wrappingMethod || "—"}</span></p>
                       <p>🔢 الكمية: <span className="text-slate-900 font-black">{body.quantity || "—"}</span></p>

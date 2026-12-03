@@ -748,6 +748,36 @@ export async function listOrdersPaginated({ pageSize = 50, lastDocSnap = null })
 }
 
 /**
+ * The same phone number written the ways staff type it:
+ * "+961 70123456", "70123456", "070123456" → all variants as stored digits.
+ */
+function phoneVariants(phone) {
+  const d = String(phone || '').replace(/\D/g, '');
+  const local = d.startsWith('961') ? d.slice(3) : d.startsWith('0') ? d.slice(1) : d;
+  if (local.length < 7) return [];
+  return [...new Set([`961${local}`, local, `0${local}`])];
+}
+
+/**
+ * Earlier orders of a customer by phone number, newest first (for the
+ * order form: fill in the name and show what they ordered before).
+ * @param {string} phone
+ * @param {number} [max=5]
+ * @returns {Promise<Object[]>} [] when the number is too short or unknown
+ */
+export async function findCustomerOrders(phone, max = 5) {
+  const variants = phoneVariants(phone);
+  if (variants.length === 0) return [];
+  const snap = await getDocs(query(
+    collection(db, ORDERS_COLLECTION),
+    where('searchPhone', 'in', variants),
+    orderBy('createdAt', 'desc'),
+    limit(max),
+  ));
+  return snap.docs.map((d) => normalizeOrder(d.data()));
+}
+
+/**
  * Perform server-side scalar prefix range queries across customer name, phone, or order ID.
  * @param {string} searchInput
  * @returns {Promise<Object[]>}

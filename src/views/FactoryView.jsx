@@ -709,6 +709,7 @@ export default function FactoryView({ currentUser, onLogout, onSwitchToHistory }
                       {/* ── OCCASION ── */}
                       {orderType === 'occasion' && body && (
                         <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-sm space-y-2 font-bold text-slate-800">
+                          {body.occasionKind && <p>🎉 المناسبة: <span className="text-rose-700">{body.occasionKind}</span></p>}
                           <p>🎁 نوع الضيافة: <span className="text-amber-800">{body.hospitalityType || '—'}</span></p>
                           <p>🔢 الكمية: <span className="text-slate-900 font-black">{body.quantity || '—'}</span></p>
                           <p>🎀 طريقة اللف: <span className="text-indigo-700">{body.wrappingMethod || '—'}</span></p>

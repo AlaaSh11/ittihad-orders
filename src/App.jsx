@@ -7,6 +7,7 @@ import OrderHistoryView from './views/OrderHistoryView';
 import FactoryView from './views/FactoryView';
 import FactoryOversightView from './views/FactoryOversightView';
 import DailyReportView from './views/DailyReportView';
+import PackingView from './views/PackingView';
 import { ENABLE_FACTORY_SYSTEM } from './constants/featureFlags';
 import Modal from './components/ui/Modal';
 
@@ -143,6 +144,9 @@ export default function App() {
   } else if (currentUser.role === 'admin' && currentView === 'report') {
     // Admin-only daily money report
     screen = <DailyReportView onBack={goToHistory} onLogout={handleLogout} />;
+  } else if (isFactory && (currentUser.username === 'packing' || currentUser.username === 'packingwed')) {
+    // Packing teams (factory role): their own packing screen
+    screen = <PackingView currentUser={currentUser} onLogout={handleLogout} />;
   } else if (ENABLE_FACTORY_SYSTEM && (isFactory || currentView === 'factory')) {
     // Factory role is directed exclusively to the Kitchen Display System (KDS) when feature is enabled
     screen = (

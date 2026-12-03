@@ -67,6 +67,7 @@ function buildBodySummary(orderType, body) {
     if (body.notes)         lines.push(`ملاحظات: ${body.notes}`);
 
   } else if (orderType === 'occasion') {
+    if (body.occasionKind)    lines.push(`المناسبة: ${body.occasionKind}`);
     if (body.hospitalityType) lines.push(`نوع الضيافة: ${body.hospitalityType}`);
     if (body.quantity)        lines.push(`الكمية: ${body.quantity}`);
     if (body.wrappingMethod)  lines.push(`طريقة اللف: ${body.wrappingMethod}`);

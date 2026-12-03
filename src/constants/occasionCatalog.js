@@ -18,6 +18,17 @@ export const HOSPITALITY_TYPES = [
   { label: 'مشكل حلويات',   unit: 'كيلو' },
 ];
 
+// المناسبة — what the order is for. Wedding/engagement orders are packed
+// by the "packingwed" team (see WEDDING_KINDS), everything else by "packing".
+export const OCCASION_KINDS = [
+  'عرس',
+  'خطوبة',
+  'مولود',
+  'عيد ميلاد',
+  'أخرى',
+];
+export const WEDDING_KINDS = ['عرس', 'خطوبة'];
+
 // لون التغليف — Wrapping color
 export const OCCASION_WRAPPING_COLORS = [
   'ذهبي',
