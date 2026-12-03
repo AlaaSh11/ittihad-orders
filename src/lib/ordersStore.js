@@ -14,6 +14,15 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { uploadPhotoDataUrl } from './storageHelper';
+import {
+  normalizeItemSection,
+  getNextItemState,
+  getPrevItemState,
+  deriveOrderProductionStatus,
+  ORDER_TYPE_PREFIXES,
+  formatOrderId,
+  formatItemId,
+} from '../constants/sections';
 
 const ORDERS_KEY = 'ittihad_orders_backup';
 const QUEUE_KEY = 'ittihad_offline_queue';
@@ -116,8 +125,19 @@ export async function syncOfflineQueue() {
         // 2. Resolve temporary ID if order was placed offline with TEMP-OFFLINE-
         let oldId = order.id;
         if (order.id && order.id.startsWith('TEMP-OFFLINE-')) {
-          const officialId = await getNextOrderId(); // Fetch atomic cloud serial
+          const primaryType = (order.items && order.items[0]?.orderType) || order.orderType || 'cake';
+          const { serial: officialSerial, orderId: officialId } = await getNextOrderInfo(primaryType);
           order.id = officialId;
+          if (Array.isArray(order.items)) {
+            order.items = order.items.map((it, idx) => {
+              const itCode = formatItemId(it.orderType, officialSerial, idx + 1, order.items.length);
+              return {
+                ...it,
+                itemCode: itCode,
+                id: (it.id && it.id.startsWith('TEMP-OFFLINE-')) ? itCode : it.id,
+              };
+            });
+          }
         }
 
         // 3. Attach search fields
@@ -154,9 +174,9 @@ export async function syncOfflineQueue() {
 
 // ── Public API ────────────────────────────────────────────────────
 
-export function peekCurrentOrderId() {
+export function peekCurrentOrderId(orderType = 'cake') {
   const current = parseInt(localStorage.getItem(COUNTER_KEY) ?? STARTING_SERIAL, 10);
-  return `CAKE-${current + 1}`;
+  return formatOrderId(orderType, current + 1);
 }
 
 export async function syncCounterFromCloud() {
@@ -174,7 +194,7 @@ export async function syncCounterFromCloud() {
   }
 }
 
-export async function getNextOrderId() {
+export async function getNextOrderInfo(orderType = 'cake') {
   let nextSerial;
   try {
     nextSerial = await runTransaction(db, async (transaction) => {
@@ -187,12 +207,24 @@ export async function getNextOrderId() {
       return newSerial;
     });
     localStorage.setItem(COUNTER_KEY, nextSerial);
-    return `CAKE-${nextSerial}`;
+    return {
+      serial: nextSerial,
+      orderId: formatOrderId(orderType, nextSerial),
+    };
   } catch (cloudErr) {
     console.warn('Cloud counter unavailable (offline mode). Generating temporary offline ID:', cloudErr?.message);
     const rand = Math.random().toString(36).substring(2, 7);
-    return `TEMP-OFFLINE-${Date.now()}-${rand}`;
+    const prefix = ORDER_TYPE_PREFIXES[orderType] || 'CAKE';
+    return {
+      serial: Date.now(),
+      orderId: `TEMP-OFFLINE-${prefix}-${Date.now()}-${rand}`,
+    };
   }
+}
+
+export async function getNextOrderId(orderType = 'cake') {
+  const info = await getNextOrderInfo(orderType);
+  return info.orderId;
 }
 
 export async function createOrder(order) {
@@ -294,6 +326,21 @@ export async function updateProductionStatus(id, newStatus, updatedBy) {
     productionStatus: newStatus,
     productionStatusUpdatedAt: new Date().toISOString(),
     productionStatusUpdatedBy: updatedBy || 'المصنع',
+  });
+}
+
+/**
+ * Flag an order as sent to a packing section.
+ * Called by the Production worker when the order is ready for packing.
+ * @param {string} id - Order document ID
+ * @param {'packing_general'|'packing_occasion'} packingSection
+ * @param {string} by - Staff name who sent it
+ */
+export async function sendToPacking(id, packingSection, by) {
+  return updateOrder(id, {
+    packingSection,
+    packedSentAt: new Date().toISOString(),
+    packedSentBy: by || 'المصنع',
   });
 }
 
@@ -420,4 +467,107 @@ export async function searchOrders(searchInput) {
       (o.id || '').toLowerCase().includes(qStr)
     );
   }
+}
+
+// ── Section-level advancement (ENABLE_FACTORY_SECTIONS) ───────────────────────
+
+/**
+ * Shared helper: apply a section state change ({ section, sectionStatus }) to
+ * one item inside order.items[], persist via updateOrder, and return the
+ * updated order. Works for both advance and revert operations.
+ *
+ * @param {string} orderId
+ * @param {string} itemId
+ * @param {string} by           - Staff display name for history log
+ * @param {'advance'|'revert'}  direction
+ * @returns {Promise<Object|null>} Updated order or null on failure
+ */
+async function _applySectionChange(orderId, itemId, by, direction) {
+  const localOrders = readLocalOrders();
+  const idx = localOrders.findIndex(o => o.id === orderId);
+  if (idx === -1) {
+    console.warn(`[sectionChange] Order ${orderId} not found in local cache.`);
+    return null;
+  }
+
+  const order = localOrders[idx];
+
+  // ── Legacy orders: no items[] schema ──
+  // We cannot advance individual items; fall back to updateProductionStatus behaviour.
+  if (!Array.isArray(order.items) || order.items.length === 0) {
+    console.warn(`[sectionChange] Order ${orderId} has no items[] array; skipping section advance.`);
+    return null;
+  }
+
+  const items = order.items.map(i => normalizeItemSection(i, order.productionStatus));
+  const itemIdx = items.findIndex(i => i.id === itemId);
+  if (itemIdx === -1) {
+    console.warn(`[sectionChange] Item ${itemId} not found in order ${orderId}.`);
+    return null;
+  }
+
+  const currentItem = items[itemIdx];
+  const nextState = direction === 'advance'
+    ? getNextItemState(currentItem)
+    : getPrevItemState(currentItem);
+
+  if (!nextState) {
+    // Already terminal or already at start — no-op
+    return normalizeOrder(order);
+  }
+
+  const historyEntry = {
+    section:       currentItem.section,
+    sectionStatus: currentItem.sectionStatus,
+    at:  new Date().toISOString(),
+    by:  by || 'الموظف',
+    op:  direction,
+  };
+
+  items[itemIdx] = {
+    ...currentItem,
+    ...nextState,
+    sectionHistory: [...(currentItem.sectionHistory || []), historyEntry],
+  };
+
+  // Keep order-level productionStatus in sync for backward compatibility
+  const updatedProductionStatus = deriveOrderProductionStatus(items);
+
+  const patch = {
+    items,
+    productionStatus:          updatedProductionStatus,
+    productionStatusUpdatedAt: new Date().toISOString(),
+    productionStatusUpdatedBy: by || 'الموظف',
+  };
+
+  return updateOrder(orderId, patch);
+}
+
+/**
+ * Advance a single item to its next section/status.
+ *
+ * Production path:   received → in_progress → ready → packing_* (ready)
+ * Packing path:      ready → packed → delivered
+ *
+ * Works offline: delegates to updateOrder which uses the offline queue.
+ *
+ * @param {string} orderId
+ * @param {string} itemId
+ * @param {string} by  Staff display name
+ * @returns {Promise<Object|null>}
+ */
+export async function advanceSection(orderId, itemId, by) {
+  return _applySectionChange(orderId, itemId, by, 'advance');
+}
+
+/**
+ * Revert a single item one step backward (undo last advance).
+ *
+ * @param {string} orderId
+ * @param {string} itemId
+ * @param {string} by  Staff display name
+ * @returns {Promise<Object|null>}
+ */
+export async function revertSection(orderId, itemId, by) {
+  return _applySectionChange(orderId, itemId, by, 'revert');
 }

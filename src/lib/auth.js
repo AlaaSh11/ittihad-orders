@@ -43,6 +43,7 @@ function enrichUser(username, email) {
     email,
     arabicName: meta.arabicName,
     role: meta.role,
+    sectionRole: meta.sectionRole ?? null, // 'production' | 'packing_general' | 'packing_occasion' | null
   };
 }
 

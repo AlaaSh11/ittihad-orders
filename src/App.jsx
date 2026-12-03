@@ -6,7 +6,7 @@ import OrderFormView from './views/OrderFormView';
 import OrderHistoryView from './views/OrderHistoryView';
 import FactoryView from './views/FactoryView';
 import FactoryOversightView from './views/FactoryOversightView';
-import { ENABLE_FACTORY_SYSTEM } from './constants/featureFlags';
+import { ENABLE_FACTORY_SYSTEM, ENABLE_SECTION_LOGINS } from './constants/featureFlags';
 import Modal from './components/ui/Modal';
 
 export default function App() {
@@ -122,6 +122,7 @@ export default function App() {
         currentUser={currentUser}
         onLogout={handleLogout}
         onSwitchToHistory={!isFactory ? goToHistory : null}
+        sectionLoginEnabled={ENABLE_SECTION_LOGINS}
       />
     );
   }

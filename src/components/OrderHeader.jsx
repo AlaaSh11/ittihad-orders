@@ -2,6 +2,7 @@ import TextField from './ui/TextField';
 import SelectField from './ui/SelectField';
 import { TIME_SLOTS, DEFAULT_TIME } from '../constants/timeSlots';
 import { DELIVERY_OPTIONS } from '../constants/deliveryOptions';
+import { ORDER_TYPE_TITLES } from '../constants/sections';
 
 const ARABIC_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -25,7 +26,7 @@ function formatOrderDate(isoDate) {
  *   createdAt    {string}   ISO creation date for existing orders
  *   hideOrderId  {boolean}  Hide duplicate order ID header if shown by parent
  */
-export default function OrderHeader({ data, onChange, locked = false, orderId, createdAt, hideOrderId = false }) {
+export default function OrderHeader({ data, onChange, locked = false, orderId, createdAt, hideOrderId = false, orderType = 'cake' }) {
 
   // Auto-fill Arabic day name when delivery date changes
   const handleDeliveryDate = (val) => {
@@ -57,7 +58,9 @@ export default function OrderHeader({ data, onChange, locked = false, orderId, c
 
         {/* Form title — center */}
         <div className="text-center">
-          <h1 className="text-xl font-extrabold text-[#2857a4] leading-tight">طلبية قالب كايك</h1>
+          <h1 className="text-xl font-extrabold text-[#2857a4] leading-tight">
+            {ORDER_TYPE_TITLES[orderType] || 'طلبية'}
+          </h1>
           {!hideOrderId && orderId && (
             <div className="text-sm font-mono font-bold text-[#333] tracking-widest mt-0.5 text-left" dir="ltr">
               {orderId}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { logout } from '../lib/auth';
-import { createOrder, updateOrder, getNextOrderId, peekCurrentOrderId, syncCounterFromCloud } from '../lib/ordersStore';
+import { createOrder, updateOrder, getNextOrderInfo, peekCurrentOrderId, syncCounterFromCloud } from '../lib/ordersStore';
+import { formatItemId } from '../constants/sections';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
 import { RECEIVER_OPTIONS } from '../constants/receiverOptions';
 import { DEFAULT_TIME } from '../constants/timeSlots';
@@ -101,9 +102,10 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
 
   useEffect(() => {
     if (!isEditMode) {
-      syncCounterFromCloud().then(() => setOrderId(peekCurrentOrderId()));
+      const activeType = cartItems[0]?.orderType || draftType;
+      syncCounterFromCloud().then(() => setOrderId(peekCurrentOrderId(activeType)));
     }
-  }, [isEditMode]);
+  }, [isEditMode, draftType, cartItems]);
 
   const handleHeaderChange = useCallback((field, value) => {
     setHeaderData((prev) => ({ ...prev, [field]: value }));
@@ -130,6 +132,9 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
   const handleDraftTypeChange = (type) => {
     setDraftType(type);
     setDraftBody(makeEmptyBody());
+    if (!isEditMode && cartItems.length === 0) {
+      setOrderId(peekCurrentOrderId(type));
+    }
   };
 
   const validatePrices = (usdVal, lbpVal) => {
@@ -266,7 +271,11 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
     const finalPriceLBP = draftPriceLBP ? String(draftPriceLBP).replace(/,/g, '') : '';
     const finalPriceUSD = draftPriceUSD || '';
 
-    setCartItems(prev => [...prev, { id: crypto.randomUUID(), orderType: draftType, body: { ...draftBody }, priceLBP: finalPriceLBP, priceUSD: finalPriceUSD }]);
+    const newCart = [...cartItems, { id: crypto.randomUUID(), orderType: draftType, body: { ...draftBody }, priceLBP: finalPriceLBP, priceUSD: finalPriceUSD }];
+    setCartItems(newCart);
+    if (!isEditMode && newCart.length > 0) {
+      setOrderId(peekCurrentOrderId(newCart[0].orderType));
+    }
     setDraftType('cake');
     setDraftBody(makeEmptyBody());
     setDraftPriceUSD('');
@@ -277,7 +286,11 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
   };
 
   const handleRemoveItem = (id) => {
-    setCartItems(prev => prev.filter(item => item.id !== id));
+    const updated = cartItems.filter(item => item.id !== id);
+    setCartItems(updated);
+    if (!isEditMode) {
+      setOrderId(peekCurrentOrderId(updated[0]?.orderType || draftType));
+    }
     if (editingItemId === id) handleCancelEdit();
     setIsSaved(false);
   };
@@ -323,13 +336,25 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
         setOrderId(editingOrder.id);
         setIsSaved(true);
       } else {
-        const newId = await getNextOrderId();
+        const primaryType = cartItems[0]?.orderType || 'cake';
+        const { serial, orderId: newId } = await getNextOrderInfo(primaryType);
+
+        // Assign formatted itemCode and human-readable ID to each item in the cart
+        const preparedItems = cartItems.map((item, idx) => {
+          const itemCode = formatItemId(item.orderType, serial, idx + 1, cartItems.length);
+          return {
+            ...item,
+            id: cartItems.length > 1 ? itemCode : (item.id || itemCode),
+            itemCode,
+          };
+        });
+
         const order = {
           id: newId,
           customerVisitId,
           createdAt: new Date().toISOString(),
           header: { ...headerData },
-          items: cartItems,
+          items: preparedItems,
           footer: finalFooter,
           isPaid: false,
           depositCollected: false,
@@ -541,6 +566,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                 currentUser={currentUser}
                 createdAt={editingOrder?.createdAt || savedOrder?.createdAt}
                 hideOrderId={true} // hidden because we showed it above
+                orderType={cartItems[0]?.orderType || draftType}
               />
               <div className="mt-6 flex justify-end">
                 <button

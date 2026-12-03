@@ -1,5 +1,6 @@
 import { CAKE_ADDONS } from '../constants/cakeOrderFields';
 import { CHOCOLATE_PIECES_PER_KILO } from '../constants/chocolateLookup';
+import { ORDER_TYPE_TITLES } from '../constants/sections';
 
 /**
  * PrintLayout — A5 compact print output
@@ -66,7 +67,7 @@ function Row3({ cols }) {
 
 // ── Compact header section ───────────────────────────────────────────────────
 
-function PrintHeader({ id, header, createdAt }) {
+function PrintHeader({ id, header, createdAt, orderType = 'cake' }) {
   const displayDate = (() => {
     const d = createdAt ? new Date(createdAt) : new Date();
     const validDate = isNaN(d.getTime()) ? new Date() : d;
@@ -84,7 +85,7 @@ function PrintHeader({ id, header, createdAt }) {
         </div>
         {/* Title + order ID — center */}
         <div style={{ textAlign: 'center' }}>
-          <div className="pf-main-title">طلبية قالب كايك</div>
+          <div className="pf-main-title">{ORDER_TYPE_TITLES[orderType] || 'طلبية'}</div>
           <div className="pf-order-id">{id}</div>
         </div>
         {/* Spacer right */}
@@ -373,6 +374,7 @@ const ORDER_TYPE_LABELS = {
 function PrintPage({ order, variant }) {
   const { id, header, footer, items, orderType, body } = order;
   const isFactory = variant === 'factory';
+  const primaryType = (items && items[0]?.orderType) || orderType || 'cake';
 
   return (
     <section
@@ -401,7 +403,7 @@ function PrintPage({ order, variant }) {
       </div>
 
       {/* Header */}
-      <PrintHeader id={id} header={header} createdAt={order?.createdAt} />
+      <PrintHeader id={id} header={header} createdAt={order?.createdAt} orderType={primaryType} />
 
       {/* Divider */}
       <div style={{ borderTop: '0.5px solid #ccc', marginBottom: '1.5mm' }} />
@@ -412,7 +414,10 @@ function PrintPage({ order, variant }) {
           const ItemBody = PRINT_BODY_MAP[item.orderType] || PrintCakeBody;
           return (
             <div key={idx} style={{ marginBottom: '1.5mm', paddingBottom: '1.5mm', borderBottom: idx < items.length - 1 ? '1px dashed #ccc' : 'none' }}>
-              <div className="pf-section-title">صنف {idx + 1}: {ORDER_TYPE_LABELS[item.orderType]}</div>
+              <div className="pf-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>صنف {idx + 1}: {ORDER_TYPE_LABELS[item.orderType]}</span>
+                {item.itemCode && <span style={{ fontFamily: 'monospace', fontSize: '7.5pt' }}>{item.itemCode}</span>}
+              </div>
               <ItemBody body={item.body} />
             </div>
           );

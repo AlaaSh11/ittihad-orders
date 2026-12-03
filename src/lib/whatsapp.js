@@ -165,7 +165,8 @@ export function buildWhatsAppUrl(order) {
   // If new cart architecture (items array)
   if (Array.isArray(items) && items.length > 0) {
     items.forEach((item, index) => {
-      lines.push(`📦 الصنف ${index + 1}: *${getOrderTypeLabel(item.orderType)}*`);
+      const codeStr = item.itemCode ? ` (${item.itemCode})` : '';
+      lines.push(`📦 الصنف ${index + 1}${codeStr}: *${getOrderTypeLabel(item.orderType)}*`);
       lines.push(buildBodySummary(item.orderType, item.body));
       lines.push('─────────────────');
     });

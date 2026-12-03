@@ -142,7 +142,10 @@ function bodySummary(orderType, body) {
 function fullOrderSummary(order) {
   if (Array.isArray(order.items) && order.items.length > 0) {
     return order.items
-      .map((item) => `[${ORDER_TYPE_LABELS[item.orderType]}] ${bodySummary(item.orderType, item.body)}`)
+      .map((item) => {
+        const itemCode = item.itemCode ? ` (${item.itemCode})` : '';
+        return `[${ORDER_TYPE_LABELS[item.orderType]}${itemCode}] ${bodySummary(item.orderType, item.body)}`;
+      })
       .join(' | ');
   }
   return bodySummary(order.orderType, order.body) || '—';

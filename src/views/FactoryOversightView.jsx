@@ -2,6 +2,15 @@ import { useState, useEffect, useMemo } from "react";
 import { listOrders } from "../lib/ordersStore";
 import { CAKE_ADDONS } from "../constants/cakeOrderFields";
 import { compareDeliveryTimes } from "../constants/timeSlots";
+import { ENABLE_FACTORY_SECTIONS } from "../constants/featureFlags";
+import {
+  SECTIONS,
+  SECTION_LABELS,
+  SECTION_STATUS_LABELS,
+  SECTION_STATUS_COLORS,
+  normalizeItemSection,
+  getItemDisplayId,
+} from "../constants/sections";
 
 const TYPE_ICON  = { cake: "🎂", chocolate: "🍫", occasion: "🎁", simple: "🛒" };
 const TYPE_LABEL = { cake: "كيك", chocolate: "شوكولا", occasion: "مناسبة", simple: "بسيط" };
@@ -248,11 +257,25 @@ function OrderSpecsModal({ order, onClose }) {
 
               return (
                 <div key={idx} className="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
-                    <span className="text-base">{TYPE_ICON[orderType] || "📦"}</span>
-                    <span className="text-xs font-black text-slate-800">
-                      الصنف {itemsToRender.length > 1 ? idx + 1 : ""}: {TYPE_LABEL[orderType] || orderType}
+                  <div className="flex items-center gap-2 border-b border-slate-200 pb-2 flex-wrap justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base">{TYPE_ICON[orderType] || "📦"}</span>
+                      <span className="text-xs font-black text-slate-800">
+                        الصنف {itemsToRender.length > 1 ? idx + 1 : ""}: {TYPE_LABEL[orderType] || orderType}
+                      </span>
+                    </div>
+                    <span className="text-xs font-black font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200" dir="ltr">
+                      {getItemDisplayId(item, order)}
                     </span>
+                    {/* Per-item section status badge (flag ON only) */}
+                    {ENABLE_FACTORY_SECTIONS && (() => {
+                      const norm = normalizeItemSection(item, order.productionStatus);
+                      return (
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${SECTION_STATUS_COLORS[norm.sectionStatus]}`}>
+                          {SECTION_LABELS[norm.section] || norm.section}: {SECTION_STATUS_LABELS[norm.sectionStatus] || norm.sectionStatus}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {orderType === "cake" && body && (
@@ -483,6 +506,32 @@ export default function FactoryOversightView({ currentUser, onLogout }) {
     return { totalOrders, readyOrders, pendingOrders };
   }, [dateFilteredOrders]);
 
+  // ── Section summary (read-only, shown when ENABLE_FACTORY_SECTIONS = true) ──
+  const sectionSummary = useMemo(() => {
+    if (!ENABLE_FACTORY_SECTIONS) return null;
+    // Build counts: { sectionKey → { statusKey → count } }
+    const result = {};
+    SECTIONS.forEach(s => { result[s.key] = {}; });
+
+    orders.forEach(order => {
+      if (order.isCancelled) return;
+      const rawItems =
+        Array.isArray(order.items) && order.items.length > 0
+          ? order.items
+          : order.orderType && order.body
+            ? [{ id: order.id + '_legacy', orderType: order.orderType, body: order.body }]
+            : [];
+      rawItems.forEach(item => {
+        const norm = normalizeItemSection(item, order.productionStatus);
+        const bucket = result[norm.section];
+        if (bucket) {
+          bucket[norm.sectionStatus] = (bucket[norm.sectionStatus] || 0) + 1;
+        }
+      });
+    });
+    return result;
+  }, [orders]);
+
   return (
     <div className="min-h-screen bg-[#f1f5f9] font-cairo text-slate-800" dir="rtl">
       
@@ -537,6 +586,47 @@ export default function FactoryOversightView({ currentUser, onLogout }) {
       </header>
 
       <main className="max-w-4xl mx-auto p-4 space-y-4 pb-12">
+
+        {/* ── SECTION SUMMARY PANEL (read-only, flag ON) ── */}
+        {ENABLE_FACTORY_SECTIONS && sectionSummary && (
+          <div className="bg-white border border-indigo-200 rounded-2xl p-4 shadow-sm space-y-3">
+            <h2 className="text-xs font-black text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
+              <span>🏭</span> حالة أقسام المصنع (عرض لحظي للجميع)
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {SECTIONS.map(sec => {
+                const counts = sectionSummary[sec.key] || {};
+                const total  = Object.values(counts).reduce((a, b) => a + b, 0);
+                const done   = counts['delivered'] || 0;
+                return (
+                  <div key={sec.key} className="border border-slate-200 rounded-xl p-3 space-y-2 bg-slate-50">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-slate-800 flex items-center gap-1">
+                        <span>{sec.icon}</span> {sec.label}
+                      </span>
+                      <span className="text-[11px] text-slate-500 font-semibold">
+                        {total} صنف · {done} مسلّم
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {Object.entries(counts).map(([status, count]) => (
+                        <span
+                          key={status}
+                          className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${SECTION_STATUS_COLORS[status] || ''}`}
+                        >
+                          {SECTION_STATUS_LABELS[status] || status} ({count})
+                        </span>
+                      ))}
+                      {total === 0 && (
+                        <span className="text-[10px] text-slate-400 font-semibold">لا أصناف حالياً</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* ── DATE FILTER BAR (CRITICAL) ── */}
         {!selectedClient && (
