@@ -239,8 +239,20 @@ test('payments: recorded with the order change, USD and/or LBP, admin-only read,
 });
 
 // ── Update ────────────────────────────────────────────────────
-test('boss is read-only', async () => {
-  await assertFails(change('boss', 'CAKE-2000', { productionStatus: 'ready' }));
+test('boss can change production status only (any time), nothing else', async () => {
+  await assertSucceeds(change('boss', 'CAKE-2000', {
+    productionStatus: 'ready',
+    productionStatusUpdatedAt: 'x',
+    productionStatusUpdatedBy: 'boss',
+    updatedAt: 'x',
+  }));
+  await assertFails(change('boss', 'CAKE-2000', { isPaid: true, updatedAt: 'x' }));
+  await assertFails(change('boss', 'CAKE-2000', { 'footer.price': '1' }));
+  await assertFails(change('boss', 'CAKE-2000', { header: { customerName: 'x' } }));
+  await assertFails(change('boss', 'CAKE-2000', { isCancelled: true }));
+  await assertFails(change('boss', 'CAKE-2000', { productionStatus: 'bogus' }));
+  await assertFails(change('boss', 'CAKE-2000', { productionStatus: 'delivered' }, { payment: { usd: 5 } }));
+  await assertFails(create('boss', { ...ORDER, id: 'CAKE-2009' }));
 });
 
 test('factory can only change production status', async () => {

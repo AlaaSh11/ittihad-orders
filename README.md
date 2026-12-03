@@ -19,7 +19,7 @@ An account without a role claim has **no access**.
 | Role      | Can do                                                                 | Hours (Beirut) |
 |-----------|------------------------------------------------------------------------|----------------|
 | `admin`   | everything (no deletes)                                                | 24/7           |
-| `boss`    | read-only oversight                                                    | 24/7           |
+| `boss`    | oversight; can mark an order's production status (e.g. ready)        | 24/7           |
 | `staff`   | create/edit orders, payments, cancel, production status, upload photos | 07:00–22:00    |
 | `cashier` | payment, deposit, price (`footer`) and production-status fields        | 07:00–22:00    |
 | `factory` | production-status fields only                                          | 07:00–22:00    |

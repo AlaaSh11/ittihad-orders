@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { subscribeOperationalOrders } from "../lib/ordersStore";
+import { subscribeOperationalOrders, updateProductionStatus } from "../lib/ordersStore";
 import { useToday } from "../lib/useToday";
 import { CAKE_ADDONS } from "../constants/cakeOrderFields";
 import { compareDeliveryTimes } from "../constants/timeSlots";
@@ -176,7 +176,8 @@ function OrderCard({ order, onClick }) {
 }
 
 /** Rich Specs Modal */
-function OrderSpecsModal({ order, onClose }) {
+function OrderSpecsModal({ order, onClose, onSetStatus, updating }) {
+  const [confirming, setConfirming] = useState(false);
   const [zoomedPhoto, setZoomedPhoto] = useState(null);
   if (!order) return null;
 
@@ -376,7 +377,62 @@ function OrderSpecsModal({ order, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50/95 border-t border-slate-200 sticky bottom-0">
+        <div className="p-4 bg-slate-50/95 border-t border-slate-200 sticky bottom-0 flex flex-col gap-2">
+          {/* The boss can finish an order the factory forgot to mark (status only). */}
+          {onSetStatus && !order.isCancelled && (st === "received" || st === "in_progress") && (
+            confirming ? (
+              <div className="flex gap-2">
+                <button
+                  onClick={() => { setConfirming(false); onSetStatus(order, "ready"); }}
+                  disabled={updating}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-sm disabled:opacity-50"
+                >
+                  نعم، الطلبية جاهزة
+                </button>
+                <button
+                  onClick={() => setConfirming(false)}
+                  className="px-4 bg-white text-slate-700 font-bold py-2.5 rounded-xl border border-slate-300 text-sm"
+                >
+                  إلغاء
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirming(true)}
+                disabled={updating}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-2.5 rounded-xl text-sm disabled:opacity-50"
+              >
+                ✅ تحديد الطلبية كجاهزة (منتهية)
+              </button>
+            )
+          )}
+          {onSetStatus && !order.isCancelled && st === "ready" && (
+            <div className="flex gap-2">
+              <button
+                onClick={() => onSetStatus(order, "delivered")}
+                disabled={updating}
+                className="flex-1 bg-slate-700 hover:bg-slate-800 text-white font-black py-2.5 rounded-xl text-sm disabled:opacity-50"
+              >
+                🚚 تم التسليم
+              </button>
+              <button
+                onClick={() => onSetStatus(order, "in_progress")}
+                disabled={updating}
+                className="px-4 bg-white text-slate-700 font-bold py-2.5 rounded-xl border border-slate-300 text-sm disabled:opacity-50"
+              >
+                ↩️ تراجع
+              </button>
+            </div>
+          )}
+          {onSetStatus && !order.isCancelled && st === "delivered" && (
+            <button
+              onClick={() => onSetStatus(order, "ready")}
+              disabled={updating}
+              className="w-full bg-white text-slate-700 font-bold py-2.5 rounded-xl border border-slate-300 text-sm disabled:opacity-50"
+            >
+              ↩️ إلغاء "تم التسليم"
+            </button>
+          )}
           <button
             onClick={onClose}
             className="w-full bg-slate-200 hover:bg-slate-300 text-slate-800 font-black py-2.5 rounded-xl border border-slate-300 transition-colors text-xs"
@@ -419,6 +475,21 @@ export default function FactoryOversightView({ currentUser, onLogout }) {
   const [lastUpdated, setLastUpdated] = useState("");
 
   const staffName = currentUser?.arabicName || "المراقب";
+  const [updating, setUpdating] = useState(false);
+  const [statusError, setStatusError] = useState("");
+
+  // Boss / admin: change an order's production status (e.g. the factory forgot).
+  const handleSetStatus = async (order, status) => {
+    setUpdating(true);
+    setStatusError("");
+    try {
+      await updateProductionStatus(order.id, status, staffName, order);
+    } catch {
+      setStatusError("تعذر تحديث حالة الطلبية. تحقق من الإنترنت وحاول مجدداً.");
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   // Live updates (see FactoryView): no timed re-reads of the whole list.
   const [subscription, setSubscription] = useState(0);
@@ -724,9 +795,17 @@ export default function FactoryOversightView({ currentUser, onLogout }) {
       {/* Specs Popup Modal */}
       {activeSpecsOrder && (
         <OrderSpecsModal
-          order={activeSpecsOrder}
+          order={orders.find((o) => o.id === activeSpecsOrder.id) || activeSpecsOrder}
           onClose={() => setActiveSpecsOrder(null)}
+          onSetStatus={handleSetStatus}
+          updating={updating}
         />
+      )}
+      {statusError && (
+        <div className="fixed bottom-4 inset-x-4 z-[60] max-w-md mx-auto bg-rose-600 text-white text-sm font-bold rounded-xl px-4 py-3 shadow-lg flex items-center justify-between gap-3" role="alert">
+          <span>{statusError}</span>
+          <button onClick={() => setStatusError("")} className="font-black">✕</button>
+        </div>
       )}
     </div>
   );

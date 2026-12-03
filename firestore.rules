@@ -8,7 +8,7 @@ rules_version = '2';
 // Accounts without a role claim have NO access.
 //
 //   admin   → full read/write (no delete), 24/7
-//   boss    → read-only oversight, 24/7
+//   boss    → oversight, 24/7; can change production status only
 //   staff   → create & edit orders, payments, cancel, production
 //   cashier → payment/deposit/price fields + production status
 //   factory → production status fields only
@@ -126,7 +126,7 @@ service cloud.firestore {
                 'footer',
                 'productionStatus', 'productionStatusUpdatedAt', 'productionStatusUpdatedBy',
                 'updatedAt', 'syncedAt', 'savedAt', 'lastChangeId']))
-          || (isRole('factory') && onlyChanges([
+          || ((isRole('factory') || isRole('boss')) && onlyChanges([
                 'productionStatus', 'productionStatusUpdatedAt', 'productionStatusUpdatedBy',
                 'updatedAt', 'syncedAt', 'savedAt', 'lastChangeId']))
         );
@@ -136,7 +136,7 @@ service cloud.firestore {
 
       match /history/{changeId} {
         allow read: if isRole('admin');
-        allow create: if hasAnyRole() && !isRole('boss') && inWorkingHours()
+        allow create: if hasAnyRole() && inWorkingHours()
           && request.resource.data.keys().hasOnly(
                ['action', 'fields', 'changes', 'uid', 'by', 'role', 'at', 'clientAt', 'day'])
           && request.resource.data.uid == request.auth.uid
