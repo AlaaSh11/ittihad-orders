@@ -134,6 +134,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
   // still change it; it is only recalculated when the lines change.
   const [autoPrice, setAutoPrice] = useState(null); // { status: 'auto'|'manual', message }
   const autoSigRef = useRef(null);
+  const lastAutoLBPRef = useRef(null); // the L.L value the app filled in last
   const simpleSignature = (body) => JSON.stringify(
     (Array.isArray(body?.items) ? body.items : [])
       .filter((l) => l.itemName || l.pieces || l.weight)
@@ -160,17 +161,28 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
         : r.reason === 'need_count'
         ? `أدخل العدد لـ «${name}» لحساب السعر.`
         : 'اختر الصنف لحساب السعر.';
+      // Remove a price the app filled in earlier (it no longer covers every
+      // item); keep a price the staff typed themselves.
+      if (lastAutoLBPRef.current !== null && draftPriceLBP === lastAutoLBPRef.current) {
+        setDraftPriceLBP('');
+        setDraftPriceUSD('');
+      }
+      lastAutoLBPRef.current = null;
       setAutoPrice({ status: 'manual', message });
       return;
     }
     const totalLBP = results.reduce((s, r) => s + r.priceLBP, 0);
     const usd = totalLBP / EXCHANGE_RATE;
     setDraftPriceLBP(totalLBP.toLocaleString('en-US'));
+    lastAutoLBPRef.current = totalLBP.toLocaleString('en-US');
     setDraftPriceUSD(usd % 1 === 0 ? String(usd) : usd.toFixed(2));
     setPriceError('');
     setAutoPrice({ status: 'auto', message: 'محسوب تلقائياً من قائمة الأسعار (يمكنك تعديله).' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftType, draftBody]);
+
+  // Manual price needed and none typed yet → highlight the empty price fields.
+  const needsManualPrice = autoPrice?.status === 'manual' && !draftPriceLBP && !draftPriceUSD;
 
   const handleDraftTypeChange = (type) => {
     setDraftType(type);
@@ -758,7 +770,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                     سعر الصنف <span className="text-[10px] font-normal text-[#e2495c]">(إلزامي)</span>
                   </label>
                   <div className="flex items-center gap-2">
-                    <div className={`flex-1 flex bg-[#eceafa] border-2 rounded overflow-hidden focus-within:ring-1 transition-colors ${
+                    <div className={`flex-1 flex border-2 rounded overflow-hidden focus-within:ring-1 transition-colors ${needsManualPrice ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-[#eceafa]'} ${
                       priceError 
                         ? 'border-red-500 focus-within:border-red-600 focus-within:ring-red-500/30' 
                         : 'border-emerald-500 focus-within:border-emerald-600 focus-within:ring-emerald-500/30'
@@ -770,12 +782,12 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                         dir="ltr"
                         value={draftPriceUSD}
                         onChange={handlePriceUSDChange}
-                        placeholder="USD"
+                        placeholder={needsManualPrice ? 'أدخل السعر $' : 'USD'}
                         className={`bg-transparent border-none w-full px-2 py-1.5 text-sm font-bold font-cairo focus:outline-none focus:ring-0 ${priceError ? 'text-red-700' : 'text-[#222]'}`}
                       />
                     </div>
                     <span className="text-gray-400 font-bold">=</span>
-                    <div className={`flex-1 flex bg-[#eceafa] border-2 rounded overflow-hidden focus-within:ring-1 transition-colors ${
+                    <div className={`flex-1 flex border-2 rounded overflow-hidden focus-within:ring-1 transition-colors ${needsManualPrice ? 'bg-amber-50 ring-2 ring-amber-300' : 'bg-[#eceafa]'} ${
                       priceError 
                         ? 'border-red-500 focus-within:border-red-600 focus-within:ring-red-500/30' 
                         : 'border-[#e2495c] focus-within:border-[#b01c2e] focus-within:ring-[#e2495c]/30'
@@ -786,7 +798,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                         dir="ltr"
                         value={draftPriceLBP}
                         onChange={handlePriceLBPChange}
-                        placeholder="LBP"
+                        placeholder={needsManualPrice ? 'أدخل السعر L.L' : 'LBP'}
                         className={`bg-transparent border-none w-full px-2 py-1.5 text-sm font-bold font-cairo focus:outline-none focus:ring-0 text-right ${priceError ? 'text-red-700' : 'text-[#222]'}`}
                       />
                       <span className={`px-2 py-1.5 text-xs font-bold bg-[#fcf8f9] border-r ${priceError ? 'border-red-500/20 text-red-600' : 'border-[#e2495c]/20 text-[#e2495c]'}`}>L.L</span>
