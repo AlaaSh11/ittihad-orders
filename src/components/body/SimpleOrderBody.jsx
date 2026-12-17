@@ -1,5 +1,6 @@
 import TextField from '../ui/TextField';
 import ProductSelect from '../ui/ProductSelect';
+import { SIMPLE_PRODUCT_INFO, simpleLinePrice } from '../../constants/simpleOrderProducts';
 
 /**
  * Body fields for Simple orders — Tab 4.
@@ -89,6 +90,21 @@ export default function SimpleOrderBody({ data, onChange }) {
               <div className="w-8"></div> // Spacer
             )}
           </div>
+
+          {/* Price from the list: unit price × quantity */}
+          {SIMPLE_PRODUCT_INFO[item.itemName] && (() => {
+            const info = SIMPLE_PRODUCT_INFO[item.itemName];
+            const line = simpleLinePrice(item);
+            const per = info.unit === 'كيلو' ? 'للكيلو' : info.unit === 'دزينة' ? 'للدزينة' : 'للحبة';
+            return (
+              <p className="text-[11px] font-bold font-cairo text-indigo-800 pr-1" data-testid={`line-price-${index}`}>
+                💰 {info.priceLBP.toLocaleString('en-US')} L.L {per}
+                {line.priceLBP !== null
+                  ? <> · المجموع: <span dir="ltr">{line.priceLBP.toLocaleString('en-US')} L.L</span></>
+                  : <span className="text-amber-700"> · {info.unit === 'كيلو' ? 'أدخل الوزن بالكيلو' : 'أدخل العدد'}</span>}
+              </p>
+            );
+          })()}
 
           {/* Item Specific Notes */}
           <div className="pr-1">

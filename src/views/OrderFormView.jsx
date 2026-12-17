@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { logout } from '../lib/auth';
 import { createOrder, updateOrder, getNextOrderId, peekCurrentOrderId, syncCounterFromCloud } from '../lib/ordersStore';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
@@ -6,6 +6,7 @@ import { RECEIVER_OPTIONS } from '../constants/receiverOptions';
 import { DEFAULT_TIME } from '../constants/timeSlots';
 import { ENABLE_FACTORY_SYSTEM } from '../constants/featureFlags';
 import { EXCHANGE_RATE } from '../constants/currency';
+import { simpleLinePrice } from '../constants/simpleOrderProducts';
 
 import OrderHeader from '../components/OrderHeader';
 import CustomerLookup from '../components/CustomerLookup';
@@ -128,6 +129,49 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
   const [editingItemId, setEditingItemId] = useState(null); // ID of item being edited
 
 
+  // ── Simple orders: price from the shop's product list ──
+  // quantity × list price per line, filled into the price fields. Staff can
+  // still change it; it is only recalculated when the lines change.
+  const [autoPrice, setAutoPrice] = useState(null); // { status: 'auto'|'manual', message }
+  const autoSigRef = useRef(null);
+  const simpleSignature = (body) => JSON.stringify(
+    (Array.isArray(body?.items) ? body.items : [])
+      .filter((l) => l.itemName || l.pieces || l.weight)
+      .map((l) => [l.itemName, l.pieces, l.weight]),
+  );
+
+  useEffect(() => {
+    if (draftType !== 'simple') { setAutoPrice(null); autoSigRef.current = null; return; }
+    const sig = simpleSignature(draftBody);
+    if (sig === autoSigRef.current) return;
+    autoSigRef.current = sig;
+    const lines = (Array.isArray(draftBody.items) ? draftBody.items : [])
+      .filter((l) => l.itemName || l.pieces || l.weight);
+    if (lines.length === 0) { setAutoPrice(null); return; }
+    const results = lines.map(simpleLinePrice);
+    const missing = results.findIndex((r) => r.priceLBP === null);
+    if (missing !== -1) {
+      const r = results[missing];
+      const name = lines[missing].itemName || `الصنف ${missing + 1}`;
+      const message = r.reason === 'not_listed'
+        ? `«${name}» غير موجود في قائمة الأسعار — أدخل السعر يدوياً.`
+        : r.reason === 'need_weight'
+        ? `أدخل الوزن بالكيلو لـ «${name}» لحساب السعر.`
+        : r.reason === 'need_count'
+        ? `أدخل العدد لـ «${name}» لحساب السعر.`
+        : 'اختر الصنف لحساب السعر.';
+      setAutoPrice({ status: 'manual', message });
+      return;
+    }
+    const totalLBP = results.reduce((s, r) => s + r.priceLBP, 0);
+    const usd = totalLBP / EXCHANGE_RATE;
+    setDraftPriceLBP(totalLBP.toLocaleString('en-US'));
+    setDraftPriceUSD(usd % 1 === 0 ? String(usd) : usd.toFixed(2));
+    setPriceError('');
+    setAutoPrice({ status: 'auto', message: 'محسوب تلقائياً من قائمة الأسعار (يمكنك تعديله).' });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftType, draftBody]);
+
   const handleDraftTypeChange = (type) => {
     setDraftType(type);
     setDraftBody(makeEmptyBody());
@@ -138,7 +182,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
     const rawUSD = parseFloat(usdVal) || 0;
     const rawLBP = parseFloat(String(lbpVal).replace(/,/g, '')) || 0;
     
-    if (rawLBP > 0 && rawLBP < 100000) return '⚠️ السعر بالليرة يجب أن يكون 100,000 أو أكثر';
+    if (rawLBP > 0 && rawLBP < 10000) return '⚠️ السعر بالليرة يجب أن يكون 10,000 أو أكثر';
     if (rawUSD > 10000) return '⚠️ السعر بالدولار يجب ألا يتجاوز 10,000';
     return '';
   };
@@ -191,6 +235,7 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
     setEditingItemId(item.id);
     setDraftType(item.orderType);
     setDraftBody({ ...item.body });
+    autoSigRef.current = simpleSignature(item.body);
     setPriceError('');
     
     setDraftPriceUSD(item.priceUSD || '');
@@ -747,6 +792,11 @@ export default function OrderFormView({ currentUser, onLogout, onHistory, onFact
                       <span className={`px-2 py-1.5 text-xs font-bold bg-[#fcf8f9] border-r ${priceError ? 'border-red-500/20 text-red-600' : 'border-[#e2495c]/20 text-[#e2495c]'}`}>L.L</span>
                     </div>
                   </div>
+                  {!priceError && autoPrice && (
+                    <p className={`text-[11px] font-bold text-center mt-1.5 font-cairo ${autoPrice.status === 'auto' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {autoPrice.status === 'auto' ? '✅ ' : '✍️ '}{autoPrice.message}
+                    </p>
+                  )}
                   {priceError && (
                     <p className="text-red-600 text-[10px] font-bold font-cairo text-center mt-1.5 animate-fadeIn">
                       {priceError}
