@@ -92,7 +92,7 @@ function buildBodySummary(orderType, body) {
           lines.push(`🔸 طلب فرعي ${index + 1}:`);
         }
         if (item.itemName)      lines.push(`الصنف: ${item.itemName}`);
-        if (item.pieces)        lines.push(`حبة: ${item.pieces}`);
+        if (item.pieces)        lines.push(`${item.unit === 'دزينة' ? 'دزينة' : 'حبة'}: ${item.pieces}`);
         if (item.weight)        lines.push(`كيلو: ${item.weight}`);
         if (item.notes)         lines.push(`ملاحظات: ${item.notes}`);
         if (body.items.length > 1 && index < body.items.length - 1) {

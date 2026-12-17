@@ -126,7 +126,7 @@ function bodySummary(orderType, body) {
       return body.items.map(si => {
         const parts = [
           si.itemName,
-          si.pieces ? `${si.pieces} حبة` : null,
+          si.pieces ? `${si.pieces} ${si.unit === 'دزينة' ? 'دزينة' : 'حبة'}` : null,
           si.weight ? `${si.weight} كغ` : null,
           si.notes ? `(${si.notes})` : null,
         ].filter(Boolean);

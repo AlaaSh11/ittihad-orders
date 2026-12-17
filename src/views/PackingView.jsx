@@ -5,6 +5,7 @@ import { compareDeliveryTimes } from '../constants/timeSlots';
 import { CAKE_ADDONS } from '../constants/cakeOrderFields';
 import { HOSPITALITY_TYPES, WEDDING_KINDS } from '../constants/occasionCatalog';
 import { describeChocolateQuantity } from '../constants/chocolateLookup';
+import { formatSimpleQty } from '../constants/simpleOrderProducts';
 import Modal from '../components/ui/Modal';
 
 // ============================================================
@@ -69,7 +70,7 @@ function packingRows(item) {
   } else if (item.orderType === 'simple') {
     const list = Array.isArray(b.items) && b.items.length > 0 ? b.items : [b];
     list.forEach((si) => {
-      const qty = [si.pieces ? `${si.pieces} حبة` : '', si.weight ? `${si.weight} كيلو` : ''].filter(Boolean).join(' · ');
+      const qty = formatSimpleQty(si);
       add(si.itemName || 'صنف', qty || '—');
       if (si.notes) add('ملاحظات', si.notes);
     });

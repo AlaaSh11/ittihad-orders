@@ -306,7 +306,7 @@ function PrintSimpleBody({ body }) {
           <div key={idx} style={{ marginBottom: '1.5mm', paddingBottom: idx < body.items.length - 1 ? '1.5mm' : '0', borderBottom: idx < body.items.length - 1 ? '0.5px dashed #eee' : 'none' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '2mm', marginBottom: '1mm' }}>
               <PField label={idx === 0 ? "الصنف" : undefined} value={item.itemName} />
-              <PField label={idx === 0 ? "عدد الحبات" : undefined} value={item.pieces} dir="ltr" />
+              <PField label={idx === 0 ? "العدد" : undefined} value={item.pieces ? `${item.pieces} ${item.unit === 'دزينة' ? 'دزينة' : 'حبة'}` : ''} />
               <PField label={idx === 0 ? "الوزن بالكيلو" : undefined} value={item.weight} dir="ltr" />
             </div>
             {item.notes && (

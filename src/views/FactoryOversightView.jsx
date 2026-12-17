@@ -358,7 +358,7 @@ function OrderSpecsModal({ order, onClose, onSetStatus, updating }) {
                         body.items.map((sub, si) => (
                           <div key={si} className="border-b border-slate-100 last:border-0 pb-1.5 mb-1.5 last:pb-0 last:mb-0">
                             {sub.itemName && <p>🛒 الصنف: <span className="text-amber-800">{sub.itemName}</span></p>}
-                            {sub.pieces && <p>📦 حبة: <span className="text-slate-900 font-black">{sub.pieces}</span></p>}
+                            {sub.pieces && <p>📦 {sub.unit === "دزينة" ? "دزينة" : "حبة"}: <span className="text-slate-900 font-black">{sub.pieces}</span></p>}
                             {sub.weight && <p>⚖️ كيلو: <span className="text-slate-900 font-black">{sub.weight}</span></p>}
                           </div>
                         ))

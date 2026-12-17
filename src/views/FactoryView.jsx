@@ -731,7 +731,7 @@ export default function FactoryView({ currentUser, onLogout, onSwitchToHistory }
                               <div key={si} className={`${body.items.length > 1 ? 'border-b border-slate-200 pb-2 last:border-0 last:pb-0' : ''}`}>
                                 {body.items.length > 1 && <p className="text-[11px] text-slate-500 font-black mb-1">طلب فرعي {si + 1}:</p>}
                                 {subItem.itemName && <p>🛒 الصنف: <span className="text-amber-800">{subItem.itemName}</span></p>}
-                                {subItem.pieces && <p>📦 حبة: <span className="text-slate-900 font-black">{subItem.pieces}</span></p>}
+                                {subItem.pieces && <p>📦 {subItem.unit === 'دزينة' ? 'دزينة' : 'حبة'}: <span className="text-slate-900 font-black">{subItem.pieces}</span></p>}
                                 {subItem.weight && <p>⚖️ كيلو: <span className="text-slate-900 font-black">{subItem.weight}</span></p>}
                                 {subItem.notes && <p>📝 ملاحظات: <span className="text-slate-600">{subItem.notes}</span></p>}
                               </div>

@@ -1,4 +1,5 @@
 import TextField from '../ui/TextField';
+import ProductSelect from '../ui/ProductSelect';
 
 /**
  * Body fields for Simple orders — Tab 4.
@@ -45,15 +46,19 @@ export default function SimpleOrderBody({ data, onChange }) {
           <div className="flex items-end gap-2">
             <div className="grid grid-cols-4 gap-2 flex-1">
               <div className="col-span-2">
-                <TextField
-                  label={index === 0 ? "الصنف" : undefined}
+                <ProductSelect
+                  label="الصنف"
                   id={`itemName-${index}`}
                   value={item.itemName || ''}
-                  onChange={(v) => handleItemChange(index, 'itemName', v)}
+                  onChange={(name, unit) => {
+                    const newItems = [...items];
+                    newItems[index] = { ...newItems[index], itemName: name, unit: unit || '' };
+                    onChange('items', newItems);
+                  }}
                 />
               </div>
               <TextField
-                label={index === 0 ? "حبة" : undefined}
+                label={item.unit === 'دزينة' ? 'دزينة' : 'حبة'}
                 id={`pieces-${index}`}
                 type="number"
                 min="1"
@@ -62,7 +67,7 @@ export default function SimpleOrderBody({ data, onChange }) {
                 onChange={(v) => handleItemChange(index, 'pieces', v)}
               />
               <TextField
-                label={index === 0 ? "كيلو" : undefined}
+                label="كيلو"
                 id={`weight-${index}`}
                 dir="ltr"
                 value={item.weight || ''}
