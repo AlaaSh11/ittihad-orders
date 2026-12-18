@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { getCurrentUser, isWithinWorkingHours, minutesUntilShopClose, logout, subscribeToAuth } from './lib/auth';
-import { syncOfflineQueue } from './lib/ordersStore';
+import { syncOfflineQueue, stopWorkingOrders } from './lib/ordersStore';
 import LoginView from './views/LoginView';
 import OrderFormView from './views/OrderFormView';
 import OrderHistoryView from './views/OrderHistoryView';
@@ -60,6 +60,7 @@ export default function App() {
         setClosingWarning(left);
       }
       if (!isWithinWorkingHours(currentUser.role)) {
+        stopWorkingOrders();
         logout().then(() => {
           setCurrentUser(null);
           setCurrentView('form');
@@ -81,6 +82,7 @@ export default function App() {
 
   const handleLogout = () => {
     // Always end the Firebase session too (some views only call onLogout).
+    stopWorkingOrders();
     logout();
     setCurrentUser(null);
     setCurrentView('form');

@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import PrintLayout from '../components/PrintLayout';
-import { listOrdersPaginated, listOpenOrders, mergeOrders, searchOrders, updateOrder, collectDeposit, undoDeposit, markPaid, undoPaid, updateProductionStatus, cancelOrder, uncancelOrder, normalizeArabic, localDateString } from '../lib/ordersStore';
+import { listOrdersPaginated, watchWorkingOrders, refreshWorkingOrders, mergeOrders, searchOrders, updateOrder, collectDeposit, undoDeposit, markPaid, undoPaid, updateProductionStatus, cancelOrder, uncancelOrder, normalizeArabic, localDateString } from '../lib/ordersStore';
 import PaymentModal from '../components/ui/PaymentModal';
 import { formatMixed } from '../constants/currency';
 import OrderHistoryModal from '../components/OrderHistoryModal';
@@ -987,28 +987,41 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
   const isCashier = currentUser?.role === 'cashier';
   const isAdmin = currentUser?.role === 'admin';
 
-  // ── Fetch initial paginated batch ──
-  const fetchOrders = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      // First page of recent orders + every unpaid / upcoming order,
-      // so the payment and date filters never miss older orders.
-      const [res, open] = await Promise.all([
-        listOrdersPaginated({ pageSize: 50, lastDocSnap: null }),
-        listOpenOrders({ includeUnpaid: true }),
-      ]);
-      setOrders(mergeOrders(res.orders, open));
-      setLastDocSnap(res.lastDocSnap);
-      setHasMore(res.hasMore);
-      const now = new Date();
-      setLastRefreshed(now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
-    } catch (err) {
-      setError('تعذر تحميل الطلبات من السحابة. تأكد من اتصالك بالإنترنت.');
-      console.error('Fetch orders error:', err);
-    } finally {
+  // ── Live working set (shared, kept open across screen switches) ──
+  // Newest orders + every upcoming order + every unpaid order, updated live.
+  // Older pages ("load more") are kept separately and merged in.
+  const liveRef = useRef(null);         // last live data
+  const olderRef = useRef([]);          // orders fetched with "load more"
+  const searchingRef = useRef(false);   // showing search results instead
+
+  const showWorkingSet = () => {
+    if (!liveRef.current) return;
+    setOrders(mergeOrders(liveRef.current.orders, olderRef.current));
+  };
+
+  useEffect(() => watchWorkingOrders((data, err) => {
+    if (data) {
+      liveRef.current = data;
+      if (!searchingRef.current) showWorkingSet();
+      // Paging continues after the newest page, unless older pages are loaded.
+      if (olderRef.current.length === 0) {
+        setLastDocSnap(data.recentCursor);
+        setHasMore(data.hasMore);
+      }
+      setLastRefreshed(data.updatedAt.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }));
+      setError('');
       setLoading(false);
     }
+    if (err) {
+      if (!data) setError('تعذر تحميل الطلبات من السحابة. تأكد من اتصالك بالإنترنت.');
+      setLoading(false);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+
+  const fetchOrders = () => {
+    setLoading(true);
+    refreshWorkingOrders();
   };
 
   // ── Load next page ──
@@ -1017,6 +1030,7 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
     setLoadingMore(true);
     try {
       const res = await listOrdersPaginated({ pageSize: 50, lastDocSnap });
+      olderRef.current = mergeOrders(olderRef.current, res.orders);
       setOrders(prev => mergeOrders(prev, res.orders));
       setLastDocSnap(res.lastDocSnap);
       setHasMore(res.hasMore);
@@ -1031,7 +1045,9 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
   const handleSearchChange = (val) => {
     setSearchQuery(val);
     if (!val.trim()) {
-      fetchOrders();
+      // Back to the live list (no download needed).
+      searchingRef.current = false;
+      showWorkingSet();
     }
   };
 
@@ -1042,6 +1058,7 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
         try {
           const searchResults = await searchOrders(searchQuery.trim());
           if (searchResults && searchResults.length > 0) {
+            searchingRef.current = true;
             setOrders(searchResults);
           }
         } catch (err) {
@@ -1052,7 +1069,6 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  useEffect(() => { fetchOrders(); }, []);
 
   // Replace one order in the list with its latest version.
   const replaceOrder = (id, next) => setOrders(prev => prev.map(o => o.id === id ? { ...o, ...next } : o));

@@ -203,6 +203,16 @@ test('history is append-only, cannot be created on its own, and only admin reads
 });
 
 // ── Payments ──────────────────────────────────────────────────
+test('daily report: admin can query the day\'s create/review history entries; others cannot', async () => {
+  await assertSucceeds(change('admin', 'CAKE-2000', { 'footer.price': '70' }, { history: { action: 'price' } }));
+  await assertSucceeds(change('admin', 'CAKE-2000', { productionStatus: 'ready' }, { history: { action: 'production' } }));
+  const q = (r) => getDocs(query(collectionGroup(db(r), 'history'),
+    where('day', '==', '2026-11-21'), where('action', 'in', ['create', 'edit', 'price', 'cancel'])));
+  const snap = await assertSucceeds(q('admin'));
+  assert.deepEqual(snap.docs.map((d) => d.data().action), ['price']);
+  for (const r of ['boss', 'staff', 'cashier', 'factory']) await assertFails(q(r));
+});
+
 test('payments: recorded with the order change, USD and/or LBP, admin-only read, append-only', async () => {
   const paid = { isPaid: true, paidAt: 'x', paidBy: 'c', finalPayment: { usd: 20, lbp: 900000 }, updatedAt: 'x' };
   await assertSucceeds(change('admin', 'CAKE-2000', paid, { payment: { usd: 20, lbp: 900000 } }));
@@ -284,7 +294,7 @@ test('staff can edit orders but not identity fields', async () => {
 
 test('open-orders queries (upcoming by delivery date, unpaid) are allowed for every role', async () => {
   const upcoming = (r) => getDocs(query(collection(db(r), 'orders'), where('header.deliveryDate', '>=', '2026-11-19')));
-  const unpaid = (r) => getDocs(query(collection(db(r), 'orders'), where('isPaid', '==', false)));
+  const unpaid = (r) => getDocs(query(collection(db(r), 'orders'), where('isPaid', '==', false), where('isCancelled', '==', false)));
   for (const r of ['admin', 'boss']) {
     const snap = await assertSucceeds(upcoming(r));
     assert.deepEqual(snap.docs.map((d) => d.id), ['CAKE-2000']);

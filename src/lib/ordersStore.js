@@ -658,12 +658,14 @@ function localDateString(offsetDays = 0, from = new Date()) {
  * @param {{ includeUnpaid?: boolean, daysBack?: number }} options
  * @returns {Promise<Object[]>}
  */
-export async function listOpenOrders({ includeUnpaid = false, daysBack = 3 } = {}) {
-  const queries = [
-    query(collection(db, ORDERS_COLLECTION), where('header.deliveryDate', '>=', localDateString(-daysBack))),
-  ];
+export async function listOpenOrders({ includeUnpaid = false, includeUpcoming = true, daysBack = 3 } = {}) {
+  const queries = [];
+  if (includeUpcoming) {
+    queries.push(query(collection(db, ORDERS_COLLECTION), where('header.deliveryDate', '>=', localDateString(-daysBack))));
+  }
   if (includeUnpaid) {
-    queries.push(query(collection(db, ORDERS_COLLECTION), where('isPaid', '==', false)));
+    // Not cancelled: cancelled orders that were never paid would pile up forever.
+    queries.push(query(collection(db, ORDERS_COLLECTION), where('isPaid', '==', false), where('isCancelled', '==', false)));
   }
   const results = await Promise.allSettled(queries.map((q) => getDocs(q)));
   const lists = results.map((r) => {
@@ -701,6 +703,123 @@ export function subscribeOperationalOrders({ recentCount = 300, daysBack = 3 } =
     (err) => onError?.(err),
   );
   return () => { stopRecent(); stopUpcoming(); };
+}
+
+// ── Shared live list for the order-list screen ────────────────────
+//
+// The order list used to re-download its whole working set (newest 50,
+// every unpaid order, every upcoming order) each time it was opened —
+// ~1,400 reads per open on a busy day. Now one set of live listeners is
+// shared by every opening of the screen: Firestore sends the set once,
+// then only the orders that change. The listeners stay open while the
+// staff switch to the order form and back, and close 15 minutes after
+// the last screen using them is gone, or at logout.
+
+const WORKING_KEEP_ALIVE_MS = 15 * 60 * 1000;
+const working = {
+  stop: null,        // closes the Firestore listeners
+  day: null,         // date the "upcoming" window was computed for
+  data: null,        // last result delivered
+  error: null,
+  listeners: new Set(),
+  stopTimer: null,
+};
+
+function startWorkingOrders() {
+  working.day = localDateString();
+  working.data = null;
+  working.error = null;
+  let recent = null;
+  let recentCursor = null;
+  let recentFull = false;
+  let upcoming = null;
+  let unpaid = null;
+  const emit = () => {
+    if (!recent || !upcoming || !unpaid) return;
+    working.data = {
+      orders: mergeOrders(recent, upcoming, unpaid),
+      recentCursor,
+      hasMore: recentFull,
+      updatedAt: new Date(),
+    };
+    working.error = null;
+    working.listeners.forEach((l) => l(working.data, null));
+  };
+  const fail = (err) => {
+    console.warn('Order list live update error:', err?.message);
+    working.error = err;
+    working.listeners.forEach((l) => l(working.data, err));
+  };
+  const toOrders = (snap) => snap.docs.map((d) => normalizeOrder(d.data()));
+  const pageSize = 50;
+  const stops = [
+    onSnapshot(
+      query(collection(db, ORDERS_COLLECTION), orderBy('createdAt', 'desc'), limit(pageSize)),
+      (snap) => {
+        recent = toOrders(snap);
+        recentCursor = snap.docs[snap.docs.length - 1] || null;
+        recentFull = snap.docs.length === pageSize;
+        emit();
+      },
+      fail,
+    ),
+    onSnapshot(
+      query(collection(db, ORDERS_COLLECTION), where('header.deliveryDate', '>=', localDateString(-3))),
+      (snap) => { upcoming = toOrders(snap); emit(); },
+      fail,
+    ),
+    // Unpaid and not cancelled: cancelled orders that were never paid would
+    // otherwise pile up in this set forever.
+    onSnapshot(
+      query(collection(db, ORDERS_COLLECTION), where('isPaid', '==', false), where('isCancelled', '==', false)),
+      (snap) => { unpaid = toOrders(snap); emit(); },
+      fail,
+    ),
+  ];
+  working.stop = () => stops.forEach((s) => s());
+}
+
+/**
+ * Live working set for the order list: newest 50 orders, every order due
+ * from 3 days ago onwards, and every unpaid (not cancelled) order.
+ * Calls `listener(data, error)` now with the last known data (if any) and on
+ * every change. `data` = { orders, recentCursor, hasMore, updatedAt }.
+ * @returns {() => void} unsubscribe
+ */
+export function watchWorkingOrders(listener) {
+  clearTimeout(working.stopTimer);
+  working.stopTimer = null;
+  // New day: the "upcoming" window moves, so start fresh.
+  if (working.stop && working.day !== localDateString()) stopWorkingOrders();
+  if (!working.stop) startWorkingOrders();
+  working.listeners.add(listener);
+  if (working.data || working.error) listener(working.data, working.error);
+  return () => {
+    working.listeners.delete(listener);
+    if (working.listeners.size === 0) {
+      clearTimeout(working.stopTimer);
+      working.stopTimer = setTimeout(stopWorkingOrders, WORKING_KEEP_ALIVE_MS);
+    }
+  };
+}
+
+/** Close the shared order-list listeners (logout, or a manual refresh). */
+export function stopWorkingOrders() {
+  clearTimeout(working.stopTimer);
+  working.stopTimer = null;
+  working.stop?.();
+  working.stop = null;
+  working.data = null;
+  working.error = null;
+}
+
+/** Restart the shared listeners (the screen's 🔄 button). */
+export function refreshWorkingOrders() {
+  const listeners = [...working.listeners];
+  stopWorkingOrders();
+  if (listeners.length) {
+    startWorkingOrders();
+  }
 }
 
 /**
@@ -855,6 +974,15 @@ export async function getOrderHistory(orderId) {
  * payments taken, orders created, order changes made that day, and all
  * currently unpaid orders. Admin only.
  */
+/**
+ * History entries the daily report uses: order creation (count per
+ * employee) and the changes it lists for review. Status changes, payments
+ * (read from /payments) and other edits are not downloaded.
+ */
+export const REPORT_HISTORY_ACTIONS = [
+  'create', 'edit', 'price', 'deposit_amount', 'undo_payment', 'undo_deposit', 'cancel', 'uncancel',
+];
+
 export async function getDailyReportData(day) {
   const [y, m, d] = day.split('-').map(Number);
   const start = new Date(y, m - 1, d).toISOString();
@@ -862,8 +990,8 @@ export async function getDailyReportData(day) {
   const [paySnap, createdSnap, histSnap, open] = await Promise.all([
     getDocs(query(collection(db, 'payments'), where('day', '==', day))),
     getDocs(query(collection(db, ORDERS_COLLECTION), where('createdAt', '>=', start), where('createdAt', '<', end))),
-    getDocs(query(collectionGroup(db, 'history'), where('day', '==', day))),
-    listOpenOrders({ includeUnpaid: true, daysBack: 0 }),
+    getDocs(query(collectionGroup(db, 'history'), where('day', '==', day), where('action', 'in', REPORT_HISTORY_ACTIONS))),
+    listOpenOrders({ includeUnpaid: true, includeUpcoming: false }),
   ]);
   return {
     payments: paySnap.docs.map((x) => ({ id: x.id, ...x.data() })),
