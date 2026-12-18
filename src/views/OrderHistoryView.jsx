@@ -1013,7 +1013,9 @@ export default function OrderHistoryView({ currentUser, onLogout, onNewOrder, on
       setLoading(false);
     }
     if (err) {
-      if (!data) setError('تعذر تحميل الطلبات من السحابة. تأكد من اتصالك بالإنترنت.');
+      setError(data
+        ? 'تعذر تحميل جزء من الطلبات. اضغط 🔄 تحديث أو تحقق من الإنترنت.'
+        : 'تعذر تحميل الطلبات من السحابة. تأكد من اتصالك بالإنترنت.');
       setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -745,8 +745,14 @@ function startWorkingOrders() {
     working.error = null;
     working.listeners.forEach((l) => l(working.data, null));
   };
-  const fail = (err) => {
-    console.warn('Order list live update error:', err?.message);
+  // One failing query (e.g. an index still building) must not leave the
+  // whole list stuck: show what the other queries returned, and report it.
+  const failed = (which) => (err) => {
+    console.warn(`Order list live update error (${which}):`, err?.message);
+    if (which === 'recent' && !recent) recent = [];
+    if (which === 'upcoming' && !upcoming) upcoming = [];
+    if (which === 'unpaid' && !unpaid) unpaid = [];
+    emit();
     working.error = err;
     working.listeners.forEach((l) => l(working.data, err));
   };
@@ -761,19 +767,19 @@ function startWorkingOrders() {
         recentFull = snap.docs.length === pageSize;
         emit();
       },
-      fail,
+      failed('recent'),
     ),
     onSnapshot(
       query(collection(db, ORDERS_COLLECTION), where('header.deliveryDate', '>=', localDateString(-3))),
       (snap) => { upcoming = toOrders(snap); emit(); },
-      fail,
+      failed('upcoming'),
     ),
     // Unpaid and not cancelled: cancelled orders that were never paid would
     // otherwise pile up in this set forever.
     onSnapshot(
       query(collection(db, ORDERS_COLLECTION), where('isPaid', '==', false), where('isCancelled', '==', false)),
       (snap) => { unpaid = toOrders(snap); emit(); },
-      fail,
+      failed('unpaid'),
     ),
   ];
   working.stop = () => stops.forEach((s) => s());
