@@ -61,6 +61,11 @@ function writeLocalOrders(orders) {
   }
 }
 
+/** True when this device has changes waiting to be sent. */
+export function hasPendingOfflineWork() {
+  return readOfflineQueue().length > 0;
+}
+
 function readOfflineQueue() {
   try {
     const raw = localStorage.getItem(QUEUE_KEY);
@@ -370,25 +375,41 @@ export async function syncCounterFromCloud() {
   }
 }
 
+// Several devices saving at the same moment race for the same next number.
+// The rules accept only "current + 1", so the loser's write is rejected
+// (permission-denied / aborted) — that is a lost race, not a lost
+// connection: read the counter again and retry with the new next number.
+const COUNTER_RETRIES = 6;
+const isCounterRace = (err) => ['permission-denied', 'aborted', 'failed-precondition', 'already-exists']
+  .includes(err?.code);
+
 export async function getNextOrderId() {
-  let nextSerial;
-  try {
-    nextSerial = await runTransaction(db, async (transaction) => {
-      const snap = await transaction.get(COUNTER_DOC);
-      let newSerial = STARTING_SERIAL + 1;
-      if (snap.exists()) {
-        newSerial = (snap.data().serial ?? STARTING_SERIAL) + 1;
+  for (let attempt = 0; attempt < COUNTER_RETRIES; attempt++) {
+    try {
+      if (!navigator.onLine) throw Object.assign(new Error('Client is offline'), { code: 'unavailable' });
+      const nextSerial = await runTransaction(db, async (transaction) => {
+        const snap = await transaction.get(COUNTER_DOC);
+        let newSerial = STARTING_SERIAL + 1;
+        if (snap.exists()) {
+          newSerial = (snap.data().serial ?? STARTING_SERIAL) + 1;
+        }
+        transaction.set(COUNTER_DOC, { serial: newSerial });
+        return newSerial;
+      });
+      localStorage.setItem(COUNTER_KEY, nextSerial);
+      return `CAKE-${nextSerial}`;
+    } catch (cloudErr) {
+      if (isCounterRace(cloudErr) && attempt < COUNTER_RETRIES - 1) {
+        // Short random pause so the racing devices don't collide again.
+        await new Promise((r) => setTimeout(r, 80 + Math.random() * 220 * (attempt + 1)));
+        continue;
       }
-      transaction.set(COUNTER_DOC, { serial: newSerial });
-      return newSerial;
-    });
-    localStorage.setItem(COUNTER_KEY, nextSerial);
-    return `CAKE-${nextSerial}`;
-  } catch (cloudErr) {
-    console.warn('Cloud counter unavailable (offline mode). Generating temporary offline ID:', cloudErr?.message);
-    const rand = Math.random().toString(36).substring(2, 7);
-    return `TEMP-OFFLINE-${Date.now()}-${rand}`;
+      console.warn('Cloud counter unavailable (offline mode). Generating temporary offline ID:', cloudErr?.message);
+      break;
+    }
   }
+  const rand = Math.random().toString(36).substring(2, 7);
+  return `TEMP-OFFLINE-${Date.now()}-${rand}`;
 }
 
 export async function createOrder(order) {
@@ -414,6 +435,9 @@ export async function createOrder(order) {
   } catch (error) {
     console.warn('Enqueued order for offline sync:', saved.id, error?.message);
     enqueue({ type: 'CREATE', order: saved, timestamp: Date.now(), clientAt: saved.savedAt });
+    // Queued while the internet works (e.g. a brief server hiccup): send it
+    // shortly instead of waiting for a reload or an "online" event.
+    if (navigator.onLine) setTimeout(() => { syncOfflineQueue(); }, 5000);
     return { ...saved, pendingSync: true };
   }
 

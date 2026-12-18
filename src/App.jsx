@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { getCurrentUser, isWithinWorkingHours, minutesUntilShopClose, logout, subscribeToAuth } from './lib/auth';
-import { syncOfflineQueue, stopWorkingOrders } from './lib/ordersStore';
+import { syncOfflineQueue, stopWorkingOrders, hasPendingOfflineWork } from './lib/ordersStore';
 import LoginView from './views/LoginView';
 import OrderFormView from './views/OrderFormView';
 import OrderHistoryView from './views/OrderHistoryView';
@@ -46,7 +46,11 @@ export default function App() {
     syncOfflineQueue();
     const handleOnline = () => syncOfflineQueue();
     window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
+    // Safety net: anything still queued while online is retried every minute.
+    const retry = setInterval(() => {
+      if (navigator.onLine && hasPendingOfflineWork()) syncOfflineQueue();
+    }, 60 * 1000);
+    return () => { window.removeEventListener('online', handleOnline); clearInterval(retry); };
   }, []);
 
   // Real-time Working Hours Enforcement (Checks clock every 30 seconds)
